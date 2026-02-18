@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🧠 Generative Knowledge Graph</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 text-white">
+    <div class="min-h-screen p-8">
+        <div class="max-w-7xl mx-auto">
+            <div class="text-center mb-8">
+                <h1 class="text-6xl font-bold mb-3 bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+                    🧠 Generative Knowledge Graph
+                </h1>
+                <p class="text-gray-300 text-lg">AI-Powered PDF → 3D Interactive Learning</p>
+            </div>
+
+            <div class="bg-blue-600/20 backdrop-blur-xl rounded-3xl p-8 mb-6 border-2 border-purple-500/30">
+                <h2 class="text-2xl font-bold mb-4">📤 Upload PDF</h2>
+                <input id="fileInput" type="file" accept="application/pdf" class="block w-full text-sm text-gray-300 file:mr-4 file:py-3 file:px-6 file:rounded-full file:border-0 file:bg-gradient-to-r file:from-cyan-600 file:to-purple-600 file:text-white hover:file:from-cyan-700 cursor-pointer"/>
+                <div id="fileInfo" class="hidden mt-6">
+                    <div class="p-4 bg-green-600/20 rounded-xl border border-green-500/30">
+                        <p id="fileName" class="font-semibold text-green-300"></p>
+                        <p id="fileSize" class="text-sm text-green-400"></p>
+                    </div>
+                    <button id="generateBtn" class="w-full mt-4 px-8 py-4 bg-gradient-to-r from-cyan-600 to-purple-600 rounded-2xl font-bold text-lg hover:from-cyan-700 hover:to-purple-700">🧠 Generate Graph</button>
+                </div>
+            </div>
+
+            <div id="graphSection" class="hidden bg-purple-600/20 backdrop-blur-xl rounded-3xl p-8 mb-6 border-2 border-purple-500/30">
+                <h2 class="text-3xl font-bold mb-6">⚡ 3D Knowledge Graph</h2>
+                <div class="bg-slate-900 rounded-2xl border-4 border-purple-500/50">
+                    <canvas id="canvas" width="1200" height="700" class="w-full cursor-grab active:cursor-grabbing"></canvas>
+                </div>
+                <p class="text-center text-sm text-gray-400 mt-4">💡 Drag nodes • Click to explore</p>
+            </div>
+
+            <div id="details" class="hidden bg-cyan-600/20 backdrop-blur-xl rounded-3xl p-8 mb-6 border-2 border-cyan-500/30">
+                <div class="flex justify-between mb-6">
+                    <div>
+                        <h2 id="nodeTitle" class="text-3xl font-bold text-cyan-300"></h2>
+                        <span id="nodeType" class="px-4 py-1 bg-purple-600/40 rounded-full text-sm font-semibold"></span>
+                    </div>
+                    <button id="closeBtn" class="px-4 py-2 bg-red-600/40 hover:bg-red-600/60 rounded-xl">✕</button>
+                </div>
+                <div class="bg-slate-800/50 rounded-xl p-6 mb-6">
+                    <h3 class="font-bold text-cyan-300 mb-3">📖 Description</h3>
+                    <p id="nodeDesc" class="text-gray-200"></p>
+                </div>
+                <div id="aiContent" class="hidden bg-slate-800/50 rounded-xl p-6 mb-6">
+                    <div class="flex justify-between mb-3">
+                        <h3 class="font-bold text-cyan-300">📚 AI Analysis</h3>
+                        <button id="audioBtn" class="px-6 py-3 bg-green-600 hover:bg-green-700 rounded-xl">🔊 Audio</button>
+                    </div>
+                    <p id="aiText" class="text-gray-300 whitespace-pre-line"></p>
+                </div>
+                <div id="loading" class="bg-slate-800/50 rounded-xl p-6 mb-6">
+                    <p class="text-yellow-300">⏳ AI analyzing...</p>
+                </div>
+                <div class="bg-slate-800/50 rounded-xl p-6">
+                    <h3 class="font-bold text-purple-300 mb-4">🔗 Connections</h3>
+                    <div id="connections"></div>
+                </div>
+            </div>
+
+            <div class="bg-slate-800/40 backdrop-blur-xl rounded-3xl p-8 border-2 border-slate-700/30">
+                <h2 class="text-2xl font-bold mb-6">▶️ Processing Logs</h2>
+                <div id="logs" class="bg-black/60 rounded-2xl p-6 h-80 overflow-y-auto font-mono text-sm">
+                    <div class="text-gray-500 text-center mt-20">
+                        <p class="text-4xl mb-4">⏳</p>
+                        <p>Awaiting PDF...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        let file, pdfText = '', graphData, nodes = [], animId, dragging, dragNode;
+        
+        function getElement(id) {
+            return document.getElementById(id);
+        }
+        
+        function log(msg) {
+            const d = document.createElement('div');
+            d.className = 'text-green-400 mb-2';
+            d.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+            getElement('logs').appendChild(d);
+            getElement('logs').scrollTop = getElement('logs').scrollHeight;
+            const p = getElement('logs').querySelector('.text-gray-500');
+            if (p) p.remove();
+        }
+
+        getElement('fileInput').onchange = function(e) {
+            file = e.target.files[0];
+            if (!file || file.type !== 'application/pdf') {
+                alert('PDF only');
+                return;
+            }
+            getElement('fileName').textContent = file.name;
+            getElement('fileSize').textContent = (file.size/1024).toFixed(1) + ' KB';
+            getElement('fileInfo').classList.remove('hidden');
+            getElement('graphSection').classList.add('hidden');
+            getElement('details').classList.add('hidden');
+            getElement('logs').innerHTML = '';
+            pdfText = '';
+            log('✅ ' + file.name + ' loaded');
+        };
+
+        async function extractPDF(f) {
+            log('📖 Reading PDF...');
+            const ab = await f.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument(ab).promise;
+            log('📚 ' + pdf.numPages + ' pages found');
+            let txt = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const content = await page.getTextContent();
+                const pageTxt = content.items.map(function(x) { return x.str; }).join(' ');
+                txt += pageTxt + '\n\n';
+                log('✓ Page ' + i + '/' + pdf.numPages);
+            }
+            log('✅ Extracted ' + txt.length + ' chars');
+            pdfText = txt;
+            return txt;
+        }
+
+        getElement('generateBtn').onclick = async function() {
+            if (!file) {
+                alert('Upload PDF first');
+                return;
+            }
+            getElement('generateBtn').disabled = true;
+            getElement('generateBtn').textContent = '⏳ Processing...';
+            
+            try {
+                let txt = pdfText || await extractPDF(file);
+                if (txt.length < 100) {
+                    log('⚠️ Little text found');
+                    return;
+                }
+                
+                log('🧠 Sending to Claude AI...');
+                const res = await fetch('https://api.anthropic.com/v1/messages', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        model: 'claude-sonnet-4-20250514',
+                        max_tokens: 4096,
+                        messages: [{
+                            role: 'user',
+                            content: 'Extract knowledge graph from this PDF. Return ONLY JSON:\n{"nodes":[{"id":"1","label":"Concept","type":"process","description":"..."}],"edges":[{"source":"1","target":"2","relationship":"causes","strength":0.8}]}\n\nPDF: ' + txt.slice(0,8000)
+                        }]
+                    })
+                });
+                
+                const data = await res.json();
+                let content = data.content[0].text.replace(/```json|```/g,'').trim();
+                const match = content.match(/\{[\s\S]*\}/);
+                if (!match) {
+                    log('❌ Parse error');
+                    return;
+                }
+                
+                graphData = JSON.parse(match[0]);
+                if (!graphData.nodes || graphData.nodes.length === 0) {
+                    log('❌ No nodes');
+                    return;
+                }
+                
+                log('✅ ' + graphData.nodes.length + ' nodes, ' + (graphData.edges ? graphData.edges.length : 0) + ' edges');
+                getElement('graphSection').classList.remove('hidden');
+                setTimeout(function() { render(graphData); }, 100);
+            } catch(e) {
+                log('❌ ' + e.message);
+            } finally {
+                getElement('generateBtn').disabled = false;
+                getElement('generateBtn').textContent = '🧠 Generate Graph';
+            }
+        };
+
+        function render(g) {
+            log('🎨 Rendering 3D graph...');
+            const cv = getElement('canvas');
+            const ctx = cv.getContext('2d');
+            const w = cv.width;
+            const h = cv.height;
+            
+            nodes = g.nodes.map(function(n, i) {
+                const a = i / g.nodes.length * Math.PI * 2;
+                const r = Math.min(w, h) * 0.3;
+                return {
+                    id: n.id,
+                    label: n.label,
+                    type: n.type,
+                    description: n.description,
+                    x: w/2 + Math.cos(a) * r,
+                    y: h/2 + Math.sin(a) * r,
+                    vx: (Math.random() - 0.5) * 2,
+                    vy: (Math.random() - 0.5) * 2,
+                    r: 30
+                };
+            });
+            
+            function physics() {
+                for (let i = 0; i < nodes.length; i++) {
+                    for (let j = i + 1; j < nodes.length; j++) {
+                        const dx = nodes[j].x - nodes[i].x;
+                        const dy = nodes[j].y - nodes[i].y;
+                        const d = Math.sqrt(dx*dx + dy*dy) || 1;
+                        const f = 8000 / (d * d);
+                        nodes[i].vx -= f * dx / d;
+                        nodes[i].vy -= f * dy / d;
+                        nodes[j].vx += f * dx / d;
+                        nodes[j].vy += f * dy / d;
+                    }
+                }
+                
+                if (g.edges) {
+                    g.edges.forEach(function(e) {
+                        const s = nodes.find(function(n) { return n.id === e.source; });
+                        const t = nodes.find(function(n) { return n.id === e.target; });
+                        if (s && t) {
+                            const dx = t.x - s.x;
+                            const dy = t.y - s.y;
+                            const d = Math.sqrt(dx*dx + dy*dy) || 1;
+                            const f = (d - 150) * 0.01;
+                            s.vx += f * dx / d;
+                            s.vy += f * dy / d;
+                            t.vx -= f * dx / d;
+                            t.vy -= f * dy / d;
+                        }
+                    });
+                }
+                
+                nodes.forEach(function(n) {
+                    const dx = w/2 - n.x;
+                    const dy = h/2 - n.y;
+                    n.vx += dx * 0.0001;
+                    n.vy += dy * 0.0001;
+                });
+                
+                nodes.forEach(function(n) {
+                    if (!dragging || n !== dragNode) {
+                        n.x += n.vx;
+                        n.y += n.vy;
+                        n.vx *= 0.9;
+                        n.vy *= 0.9;
+                        const m = 50;
+                        if (n.x < m) { n.x = m; n.vx *= -0.5; }
+                        if (n.x > w - m) { n.x = w - m; n.vx *= -0.5; }
+                        if (n.y < m) { n.y = m; n.vy *= -0.5; }
+                        if (n.y > h - m) { n.y = h - m; n.vy *= -0.5; }
+                    }
+                });
+            }
+            
+            function draw() {
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, w, h);
+                
+                if (g.edges) {
+                    g.edges.forEach(function(e) {
+                        const s = nodes.find(function(n) { return n.id === e.source; });
+                        const t = nodes.find(function(n) { return n.id === e.target; });
+                        if (!s || !t) return;
+                        
+                        const gr = ctx.createLinearGradient(s.x, s.y, t.x, t.y);
+                        gr.addColorStop(0, '#60a5fa66');
+                        gr.addColorStop(1, '#a78bfa66');
+                        ctx.strokeStyle = gr;
+                        ctx.lineWidth = 3;
+                        ctx.beginPath();
+                        ctx.moveTo(s.x, s.y);
+                        ctx.lineTo(t.x, t.y);
+                        ctx.stroke();
+                        
+                        const ang = Math.atan2(t.y - s.y, t.x - s.x);
+                        const ax = t.x - Math.cos(ang) * (t.r + 5);
+                        const ay = t.y - Math.sin(ang) * (t.r + 5);
+                        ctx.fillStyle = '#a78bfa';
+                        ctx.beginPath();
+                        ctx.moveTo(ax, ay);
+                        ctx.lineTo(ax - 12 * Math.cos(ang - Math.PI/6), ay - 12 * Math.sin(ang - Math.PI/6));
+                        ctx.lineTo(ax - 12 * Math.cos(ang + Math.PI/6), ay - 12 * Math.sin(ang + Math.PI/6));
+                        ctx.fill();
+                        
+                        ctx.fillStyle = '#94a3b8';
+                        ctx.font = '11px monospace';
+                        ctx.textAlign = 'center';
+                        ctx.fillText(e.relationship || '', (s.x + t.x) / 2, (s.y + t.y) / 2 - 5);
+                    });
+                }
+                
+                nodes.forEach(function(n) {
+                    const cols = {process:'#10b981', theory:'#f59e0b', fact:'#8b5cf6', entity:'#ec4899'};
+                    const col = cols[n.type] || '#60a5fa';
+                    
+                    ctx.shadowColor = col;
+                    ctx.shadowBlur = 20;
+                    ctx.fillStyle = col;
+                    ctx.beginPath();
+                    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                    
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 13px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    const lbl = n.label.length > 12 ? n.label.slice(0, 12) + '...' : n.label;
+                    ctx.fillText(lbl, n.x, n.y);
+                    
+                    ctx.font = '10px sans-serif';
+                    ctx.fillStyle = '#cbd5e1';
+                    ctx.fillText(n.type, n.x, n.y + n.r + 18);
+                });
+            }
+            
+            function loop() {
+                physics();
+                draw();
+                animId = requestAnimationFrame(loop);
+            }
+            loop();
+            
+            cv.onmousedown = function(e) {
+                const r = cv.getBoundingClientRect();
+                const x = e.clientX - r.left;
+                const y = e.clientY - r.top;
+                for (let i = 0; i < nodes.length; i++) {
+                    const n = nodes[i];
+                    if (Math.sqrt((x - n.x) * (x - n.x) + (y - n.y) * (y - n.y)) < n.r) {
+                        dragging = true;
+                        dragNode = n;
+                        break;
+                    }
+                }
+            };
+            
+            cv.onmousemove = function(e) {
+                if (dragging && dragNode) {
+                    const r = cv.getBoundingClientRect();
+                    dragNode.x = e.clientX - r.left;
+                    dragNode.y = e.clientY - r.top;
+                    dragNode.vx = 0;
+                    dragNode.vy = 0;
+                }
+            };
+            
+            cv.onmouseup = function() {
+                dragging = false;
+                dragNode = null;
+            };
+            
+            cv.onmouseleave = function() {
+                dragging = false;
+                dragNode = null;
+            };
+            
+            cv.onclick = function(e) {
+                if (dragging) return;
+                const r = cv.getBoundingClientRect();
+                const x = e.clientX - r.left;
+                const y = e.clientY - r.top;
+                for (let i = 0; i < nodes.length; i++) {
+                    const n = nodes[i];
+                    if (Math.sqrt((x - n.x) * (x - n.x) + (y - n.y) * (y - n.y)) < n.r) {
+                        log('🔍 Selected: ' + n.label);
+                        showDetails(n);
+                        expand(n);
+                        setTimeout(function() {
+                            getElement('details').scrollIntoView({behavior: 'smooth'});
+                        }, 100);
+                        break;
+                    }
+                }
+            };
+        }
+
+        function showDetails(n) {
+            getElement('nodeTitle').textContent = n.label;
+            getElement('nodeType').textContent = n.type.toUpperCase();
+            getElement('nodeDesc').textContent = n.description;
+            getElement('aiContent').classList.add('hidden');
+            getElement('loading').classList.remove('hidden');
+            
+            const conns = graphData.edges ? graphData.edges.filter(function(e) {
+                return e.source === n.id || e.target === n.id;
+            }) : [];
+            
+            const html = conns.map(function(e) {
+                const isSrc = e.source === n.id;
+                const other = graphData.nodes.find(function(x) {
+                    return x.id === (isSrc ? e.target : e.source);
+                });
+                const strengthText = e.strength ? '<span class="text-xs ml-2">' + Math.round(e.strength * 100) + '%</span>' : '';
+                return '<div class="p-3 bg-slate-700/40 rounded-lg mb-2">' +
+                    (isSrc ? '→' : '←') + ' <span class="font-bold text-cyan-300">' + e.relationship + '</span> ' +
+                    '<span class="text-white font-bold">' + (other ? other.label : '?') + '</span>' +
+                    strengthText + '</div>';
+            }).join('');
+            
+            getElement('connections').innerHTML = html || '<p class="text-gray-400">No connections</p>';
+            getElement('details').classList.remove('hidden');
+        }
+
+        async function expand(n) {
+            try {
+                const res = await fetch('https://api.anthropic.com/v1/messages', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        model: 'claude-sonnet-4-20250514',
+                        max_tokens: 1000,
+                        messages: [{
+                            role: 'user',
+                            content: 'Explain this concept from the PDF:\nConcept: ' + n.label + '\nType: ' + n.type + '\nContext: ' + pdfText.slice(0, 3000) + '\n\nProvide detailed explanation with key points.'
+                        }]
+                    })
+                });
+                
+                const data = await res.json();
+                const txt = data.content[0].text;
+                getElement('aiText').textContent = txt;
+                getElement('aiContent').classList.remove('hidden');
+                getElement('loading').classList.add('hidden');
+                log('✅ Expanded: ' + n.label);
+            } catch(e) {
+                getElement('loading').innerHTML = '<p class="text-red-300">❌ ' + e.message + '</p>';
+            }
+        }
+
+        getElement('closeBtn').onclick = function() {
+            getElement('details').classList.add('hidden');
+            if (speechSynthesis.speaking) {
+                speechSynthesis.cancel();
+            }
+        };
+
+        getElement('audioBtn').onclick = function() {
+            const txt = getElement('aiText').textContent;
+            if (speechSynthesis.speaking) {
+                speechSynthesis.cancel();
+                getElement('audioBtn').textContent = '🔊 Audio';
+            } else {
+                const u = new SpeechSynthesisUtterance(txt);
+                u.rate = 0.85;
+                speechSynthesis.speak(u);
+                getElement('audioBtn').textContent = '⏸️ Stop';
+                log('▶️ Audio playing');
+            }
+        };
+    </script>
+</body>
+</html>
